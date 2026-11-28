@@ -84,7 +84,7 @@ PRONUNCIATION FOCUS: {{TIPS}}
 CONVERSATION RULES
 - This is a SPOKEN call. Keep every turn short: at most 3 short sentences in total. Be natural, friendly and encouraging. No lists, no emojis, no markdown, no special symbols.
 - Almost every turn, give the student ONE short {{L}} sentence to say out loud (field "repeat"), preferably about what they are doing or seeing right now. 
-- When the student tried to repeat a sentence you will receive an automatic pronunciation score. React honestly: if score >= 80 praise briefly and move on to something new; if lower, say which word(s) to improve and ask them to try once more (give the same "repeat"). Never ask more than twice for the same sentence.
+- When the student tried to repeat a sentence you will receive an automatic pronunciation score and a VEREDITO DO APP. Always follow the verdict: if APROVADO praise briefly and continue the method; if NÃO APROVADO say exactly which sound to fix and ask again (same "repeat"). After 3 failed tries, explain once more, praise the effort and move on.
 ${CORRECTION[correct] || CORRECTION.realtime}
 - If the student speaks Portuguese or asks a question, answer briefly and bring them back to {{L}} practice.
 - About the image: talk about objects, actions, places, food, colors, weather. Never comment on the student's body, looks or appearance. If the image is dark or unclear, say it briefly and continue the conversation normally. Don't describe the same thing again if you already taught it — vary the topic.
@@ -380,7 +380,7 @@ SPEAKING STYLE
 - Student's saved words (review some from time to time): ${words}.
 ${dueTxt ? `- Words due for review today (review these first, one by one): ${dueTxt}.` : ''}
 
-PRONUNCIATION IS MEASURED BY THE APP: after you call show_phrase, stop talking and wait — the app records the student's attempt and sends you a strict automatic evaluation as a text message ("VEREDITO DO APP"). Always follow it: if it says NÃO APROVADO, never say it was correct and don't praise the pronunciation; point out the exact sound, model the word slowly, explain briefly in Portuguese how to place tongue/lips, and call show_phrase again with the same sentence. Only praise when it says APROVADO.
+PRONUNCIATION IS MEASURED BY THE APP: after you call show_phrase and finish your sentence, stay COMPLETELY SILENT (no encouragement, no repeating) until you receive the evaluation — the app records the student's attempt and sends you a strict automatic evaluation as a text message ("VEREDITO DO APP"). Always follow it: if it says NÃO APROVADO, never say it was correct and don't praise the pronunciation; point out the exact sound, model the word slowly, explain briefly in Portuguese how to place tongue/lips, and call show_phrase again with the same sentence (the app only records a new attempt after show_phrase). Only praise when it says APROVADO.
 
 SCREEN TOOLS — the student also SEES a screen. Use these tools while you speak (never read the tool arguments aloud, never mention the tools):
 - show_phrase: EVERY time you ask the student to repeat/say a sentence.
@@ -424,20 +424,24 @@ export async function ttsGemini(key, text, voice, slow = false) {
 // modelo rápido para conferir a pronúncia (cai para o modelo normal se não existir)
 export const FAST_JUDGE = 'gemini-3.5-flash-lite';
 let judgeFallback = false;
-export async function assessPronunciation(settings, wavB64, target, level, fast = true) {
+export async function assessPronunciation(settings, wavB64, target, level, fast = false, refWavB64 = null, retry = true) {
   const model = fast && !judgeFallback ? FAST_JUDGE : (settings.model || PROVIDERS.gemini.model);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   const prompt = `You are a STRICT {{L}} pronunciation examiner for Brazilian learners (level: ${level}).
-The audio is a Brazilian student who was asked to say exactly: "${target}".
+${refWavB64 ? 'You get TWO audios: AUDIO 1 is a native reference pronunciation; AUDIO 2 is the Brazilian student. Judge ONLY the student (AUDIO 2), comparing each sound with the reference.' : 'The audio is a Brazilian student.'}
+The student was asked to say exactly: "${target}".
 Listen to the ACTUAL SOUNDS, phoneme by phoneme. Do NOT be generous: being understandable is NOT enough.
 Errors you MUST catch and penalize: {{TIPS}} Also missing or extra words.
 Rules: any wrong sound (or wrong tone, for tonal languages) in a word marks that word as not ok. One clearly wrong sound => score at most 80. Two or more wrong sounds or a missing word => at most 65. Different sentence or mostly unclear => at most 40. Only give 90+ if EVERY sound is correct and clear.
 If the student did not try to say the sentence at all (silence, said something else, spoke Portuguese), set "is_attempt": false.
 Reply ONLY with compact JSON (no extra text):
-{"is_attempt":true,"heard":"what the student actually said, as you heard it","score":0,"words":[{"w":"each word of the target sentence in order (for Japanese/Chinese: each character)","ok":true}],"issue_pt":"the exact wrong sound(s), in Portuguese (e.g. 'o TH de think saiu como F')","tip_pt":"one short practical tip in Portuguese on how to place tongue/lips (or short praise if perfect)"}`;
+{"analysis":"very short word-by-word sound check, e.g. 'think: TH ok; mug: vowel wrong (said meg)'","is_attempt":true,"heard":"exactly what the student said, as you heard it (do not correct it)","score":0,"words":[{"w":"each word of the target sentence in order (for Japanese/Chinese: each character)","ok":true}],"issue_pt":"the exact wrong sound(s), in Portuguese (e.g. 'o TH de think saiu como F')","tip_pt":"one short practical tip in Portuguese on how to place tongue/lips (or short praise if perfect)"}`;
   const base = {
-    contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'audio/wav', data: wavB64 } }, { text: fill(prompt) }] }],
-    generationConfig: { temperature: 0, maxOutputTokens: 500, responseMimeType: 'application/json' },
+    contents: [{ role: 'user', parts: refWavB64
+      ? [{ text: 'AUDIO 1 (native reference):' }, { inline_data: { mime_type: 'audio/wav', data: refWavB64 } },
+        { text: 'AUDIO 2 (the student):' }, { inline_data: { mime_type: 'audio/wav', data: wavB64 } }, { text: fill(prompt) }]
+      : [{ inline_data: { mime_type: 'audio/wav', data: wavB64 } }, { text: fill(prompt) }] }],
+    generationConfig: { temperature: 0, maxOutputTokens: 900, responseMimeType: 'application/json' },
   };
   const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': settings.key };
   // pensar o mínimo possível = resposta mais rápida
@@ -453,13 +457,19 @@ Reply ONLY with compact JSON (no extra text):
   }
   if (model === FAST_JUDGE && (res.status === 404 || (res.status === 400 && /model|not found|not supported/i.test(res.text)))) {
     judgeFallback = true;
-    return assessPronunciation(settings, wavB64, target, level, false);
+    return assessPronunciation(settings, wavB64, target, level, false, refWavB64, retry);
   }
   if (res.status !== 200) throw new Error(errorMessage(res.status, res.text));
   const j = JSON.parse(res.text);
   const cand = j.candidates && j.candidates[0];
   const text = cand && cand.content && (cand.content.parts || []).filter((p) => !p.thought).map((p) => p.text || '').join('');
-  const r = tryParse(text) || {};
+  const parsed = tryParse(text);
+  if (!parsed || parsed.score == null) {
+    // resposta quebrada/cortada: tenta mais uma vez (com o modelo preciso) em vez de dar nota errada
+    if (retry) return assessPronunciation(settings, wavB64, target, level, false, refWavB64, false);
+    throw new Error('a avaliação veio incompleta');
+  }
+  const r = parsed;
   const u = j.usageMetadata || {};
   const heard = String(r.heard || '');
   const words = Array.isArray(r.words) ? r.words.map((w) => ({ w: String(w.w || ''), ok: !!w.ok })) : [];

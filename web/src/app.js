@@ -24,10 +24,11 @@ const DEFAULTS = {
   provider: 'gemini', keys: {}, models: {}, level: 'iniciante', rate: 0.9, voice: '', autoLook: 60,
   handsFree: true, camDefault: true, correct: 'realtime', boost: 6,
   mode: 'live', duplex: false, liveModel: LIVE_MODELS[0], soundPron: true, voiceMode: 'natural',
-  tutor: 'lia', scenario: 'daily', curious: true, ptBridge: true, meaning: true, curiousEvery: 25, target: 'en', explain: 'pt', voiceLang: '', judge: 'fast', beep: true, goal: 60, reminder: false, reminderTime: '19:00', price: '', quality: 'high',
+  tutor: 'lia', scenario: 'daily', curious: true, ptBridge: true, meaning: true, curiousEvery: 25, target: 'en', explain: 'pt', voiceLang: '', judge: 'precise', beep: true, goal: 60, reminder: false, reminderTime: '19:00', price: '', quality: 'high',
 };
 let S = { ...DEFAULTS, ...store.get('settings', {}) };
 // versões antigas forçavam volume alto: volta para um reforço moderado uma única vez
+if (!S.judgeFix1) { S.judge = 'precise'; S.judgeFix1 = true; store.set('settings', S); }
 if (!S.volFix1) { if (S.boost >= 9) S.boost = 6; S.volFix1 = true; store.set('settings', S); }
 const VOICES = { lia: 'Aoede', maya: 'Kore', ben: 'Puck' };
 const TL = () => langOf(S.target);
@@ -290,6 +291,7 @@ function setRepeat(text, pt) {
     if (st.sess) st.sess.phrases.push(text);
   }
   st.repeat = { text, pt: pt || (same ? st.repeat.pt : ''), revealed: same ? st.repeat.revealed : false, passed: same ? st.repeat.passed : false };
+  if (!same && S.soundPron && geminiKey()) getTts(text, false).catch(() => {}); // já prepara a referência
   showRepeat(st.repeat);
 }
 function addWords(list) {
@@ -312,14 +314,27 @@ function addWords(list) {
 
 // ---------- falar (modo clássico) ----------
 const ttsCache = new Map();
-async function playNatural(text, slow, callId) {
-  const key = `${S.tutor}|${slow ? 1 : 0}|${text}`;
-  let a = ttsCache.get(key);
-  if (!a) {
-    a = await ttsGemini(geminiKey(), text, VOICES[S.tutor], slow);
-    ttsCache.set(key, a);
+function getTts(text, slow) {
+  const key = `${S.tutor}|${S.target}|${slow ? 1 : 0}|${text}`;
+  let p = ttsCache.get(key);
+  if (!p) {
+    p = ttsGemini(geminiKey(), text, VOICES[S.tutor], slow);
+    p.catch(() => ttsCache.delete(key));
+    ttsCache.set(key, p);
     if (ttsCache.size > 40) ttsCache.delete(ttsCache.keys().next().value);
   }
+  return p;
+}
+// pronúncia nativa da frase, usada como referência para comparar com a sua
+async function referenceWav(text, maxWaitMs = 2500) {
+  if (!geminiKey() || !text) return null;
+  try {
+    const a = await Promise.race([getTts(text, false), sleep(maxWaitMs).then(() => null)]);
+    return a ? pcmChunksToWavB64([a.b64], a.rate) : null;
+  } catch { return null; }
+}
+async function playNatural(text, slow, callId) {
+  const a = await getTts(text, slow);
   if (callId != null && callId !== st.callId) return;
   N.playerFlush();
   await sleep(60);
@@ -441,7 +456,8 @@ async function onRecorded(wav) {
   avatar.setMode('thinking');
   const target = st.repeat.text;
   try {
-    const r = await assessPronunciation({ key: geminiKey(), model: S.models.gemini || PROVIDERS.gemini.model }, wav, target, S.level, S.judge !== 'precise');
+    const ref = await referenceWav(target);
+    const r = await assessPronunciation({ key: geminiKey(), model: S.models.gemini || PROVIDERS.gemini.model }, wav, target, S.level, S.judge === 'fast', ref);
     addUsage(r.usage);
     showUser(r.heard || '…');
     if (!r.isAttempt) { ask('user', { text: r.heard || '(inaudível)', lang: 'auto', bridge: ptBridge() }); return; }
@@ -653,6 +669,7 @@ function liveMicStart() {
     onData: (b64, lvl) => {
       if (callId !== st.callId || !st.live) return;
       if (st.judging) return;
+      if (st.awaitRepeat && (st.speaking || st.turnOpen) && st.cap) st.cap = null;
       if (st.awaitRepeat && !st.speaking && !st.turnOpen && !st.practicing) { captureChunk(b64, lvl); }
       else if (!st.awaitRepeat) st.live.sendAudio(b64);
       $('btnMic').style.setProperty('--lvl', (1 + Math.min(0.35, lvl * 0.45)).toFixed(3));
@@ -669,25 +686,30 @@ function liveMicStart() {
 
 // ---------- tentativa de repetição (ao vivo): grava, avalia com rigor e manda o veredito ----------
 function captureChunk(b64, lvl) {
-  const c = st.cap || (st.cap = { pre: [], chunks: [], speech: false, silent: 0, loud: 0, fl: [], floor: null, t0: Date.now() });
-  if (c.floor == null) { c.fl.push(lvl); if (c.fl.length >= 4) c.floor = Math.min(...c.fl); }
-  const thr = Math.max(0.14, (c.floor || 0) + 0.1);
+  const c = st.cap || (st.cap = { pre: [], chunks: [], speech: false, silent: 0, loud: 0, voiced: 0, floor: 0.06, t0: Date.now() });
+  // piso de ruído = menor nível já ouvido (não usa os primeiros blocos, que podem já ser fala)
+  if (lvl < c.floor) c.floor = lvl;
+  const thr = Math.max(0.12, c.floor + 0.08);
   if (!c.speech) {
     c.pre.push(b64);
-    if (c.pre.length > 4) c.pre.shift();
-    if (lvl > thr) { c.loud++; if (c.loud >= 2) { c.speech = true; c.chunks = c.pre.slice(); setStatus('🎙️ ouvindo sua repetição…'); } } else c.loud = 0;
+    if (c.pre.length > 5) c.pre.shift();
+    if (lvl > thr) { c.loud++; if (c.loud >= 2) { c.speech = true; c.chunks = c.pre.slice(); c.voiced = c.loud; setStatus('🎙️ ouvindo sua repetição…'); } } else c.loud = 0;
     if (!c.speech && Date.now() - c.t0 > 20000) {
-      // ficou em silêncio: libera a conversa normal
       st.cap = null; st.awaitRepeat = false; setStatus('sua vez — pode falar');
     } else if (!c.speech) setStatus('sua vez: repita a frase 🎤');
     return;
   }
   c.chunks.push(b64);
-  if (lvl < thr) c.silent++; else c.silent = 0;
-  if (c.silent >= 6 || c.chunks.length >= 100) { const chunks = c.chunks; st.cap = null; judgeLiveAttempt(chunks); }
+  if (lvl < thr) c.silent++; else { c.silent = 0; c.voiced++; }
+  const done = c.silent >= 7 || c.chunks.length >= 120;
+  if (!done) return;
+  st.cap = null;
+  // barulho curto (tosse, batida): ignora e continua esperando a tentativa
+  if (c.voiced < 4 && c.chunks.length < 120) { setStatus('sua vez: repita a frase 🎤'); return; }
+  judgeLiveAttempt(c.chunks);
 }
 
-function pcmChunksToWavB64(chunks) {
+function pcmChunksToWavB64(chunks, rate = 16000) {
   const parts = chunks.map((b) => { const bin = atob(b); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; });
   const len = parts.reduce((a, p) => a + p.length, 0);
   const out = new Uint8Array(44 + len);
@@ -695,7 +717,7 @@ function pcmChunksToWavB64(chunks) {
   const w = (o, str) => { for (let i = 0; i < str.length; i++) out[o + i] = str.charCodeAt(i); };
   w(0, 'RIFF'); dv.setUint32(4, 36 + len, true); w(8, 'WAVE'); w(12, 'fmt ');
   dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
-  dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
   w(36, 'data'); dv.setUint32(40, len, true);
   let off = 44;
   for (const p of parts) { out.set(p, off); off += p.length; }
@@ -712,13 +734,14 @@ async function judgeLiveAttempt(chunks) {
   setStatus('⏱️ conferindo sua pronúncia…');
   avatar.setMode('thinking');
   try {
-    const r = await assessPronunciation({ key: geminiKey(), model: S.models.gemini || PROVIDERS.gemini.model }, pcmChunksToWavB64(chunks), target, S.level, S.judge !== 'precise');
+    const ref = await referenceWav(target);
+    const r = await assessPronunciation({ key: geminiKey(), model: S.models.gemini || PROVIDERS.gemini.model }, pcmChunksToWavB64(chunks), target, S.level, S.judge === 'fast', ref);
     if (callId !== st.callId || !st.live) return;
+    st.awaitRepeat = false; // a próxima tentativa só vale quando ela pedir de novo (show_phrase)
     addUsage(r.usage);
     showUser(r.heard || '…');
     if (!r.isAttempt) {
-      st.awaitRepeat = false;
-      st.live.sendText(eventText('notAttempt', { heard: r.heard || '(inaudível)' }));
+      await sendWhenIdle(eventText('notAttempt', { heard: r.heard || '(inaudível)' }), callId);
       return;
     }
     const missed = r.words.filter((w) => !w.ok).map((w) => w.w.replace(/[.,!?;:]+$/, ''));
@@ -726,17 +749,26 @@ async function judgeLiveAttempt(chunks) {
     st.repeatTries++;
     showScore({ score: r.score, missed, tip: r.tip });
     if (r.score < PASS_SCORE) { avatar.setMood('neutral'); if (r.issue) showCorr({ said: r.heard, correct: target, explain: r.issue }); }
-    st.awaitRepeat = r.score < PASS_SCORE; // não passou: a próxima fala é outra tentativa
     if (r.score >= PASS_SCORE && st.repeat) st.repeat.passed = true;
-    st.live.sendText(eventText('attempt', { repeat: target, heard: r.heard, score: r.score, missed, issue: r.issue }));
+    await sendWhenIdle(eventText('attempt', { repeat: target, heard: r.heard, score: r.score, missed, issue: r.issue }), callId);
   } catch (e) {
     toast('Não consegui avaliar a pronúncia agora: ' + (e.message || e), 3500);
     st.awaitRepeat = false;
-    if (st.live) st.live.sendText(`[O aluno tentou repetir "${target}", mas o app não conseguiu avaliar o áudio. Peça para ele repetir mais uma vez.]`);
+    if (st.live) await sendWhenIdle(`[O aluno tentou repetir "${target}", mas o app não conseguiu avaliar o áudio. Peça para ele repetir mais uma vez e chame show_phrase de novo.]`, callId);
   } finally {
     st.judging = false;
     st.lastActivity = Date.now();
   }
+}
+
+// só manda mensagem para a professora quando ela não estiver falando (senão corta a fala dela)
+async function sendWhenIdle(text, callId) {
+  const t0 = Date.now();
+  while ((st.speaking || st.turnOpen) && Date.now() - t0 < 8000) {
+    if (callId !== st.callId || !st.live) return;
+    await sleep(120);
+  }
+  if (callId === st.callId && st.live) st.live.sendText(text);
 }
 
 function finishUserUtterance() {
@@ -996,7 +1028,7 @@ function openSettings() {
   $('setDuplex').checked = S.duplex;
   $('setLiveModel').value = S.liveModel || LIVE_MODELS[0];
   $('setSoundPron').checked = S.soundPron;
-  segSet('setJudge', S.judge || 'fast');
+  segSet('setJudge', S.judge || 'precise');
   $('setBeep').checked = S.beep;
   $('setRate').value = S.rate; $('rateVal').textContent = S.rate;
   $('setBoost').value = S.boost; $('boostVal').textContent = boostLabel(S.boost);
@@ -1053,7 +1085,7 @@ function readSettingsForm() {
   s.duplex = $('setDuplex').checked;
   s.liveModel = $('setLiveModel').value.trim() || LIVE_MODELS[0];
   s.soundPron = $('setSoundPron').checked;
-  s.judge = segGet('setJudge', 'fast');
+  s.judge = segGet('setJudge', 'precise');
   s.beep = $('setBeep').checked;
   s.rate = Number($('setRate').value);
   s.boost = Number($('setBoost').value);
