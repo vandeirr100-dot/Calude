@@ -20,6 +20,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -117,6 +118,32 @@ class PlayerActivity : AppCompatActivity() {
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
         playerView.keepScreenOn = true
 
+        // Formato da imagem: Ajustar / Preencher (padrão, sem faixas pretas) / Esticar
+        val btnAspect = findViewById<TextView>(R.id.btnAspect)
+        val aspectPrefs = getSharedPreferences("app", MODE_PRIVATE)
+        var aspect = aspectPrefs.getInt("aspect", 1).coerceIn(0, 2)
+        fun applyAspect() {
+            playerView.resizeMode = when (aspect) {
+                0 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                1 -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                else -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+            }
+            btnAspect.setText(
+                when (aspect) {
+                    0 -> R.string.aspect_fit
+                    1 -> R.string.aspect_zoom
+                    else -> R.string.aspect_fill
+                }
+            )
+        }
+        applyAspect()
+        btnAspect.setOnClickListener {
+            aspect = (aspect + 1) % 3
+            aspectPrefs.edit().putInt("aspect", aspect).apply()
+            applyAspect()
+            showInfo()
+        }
+
         adapter = ChannelRowAdapter(
             favorites,
             onClick = { pos, _ ->
@@ -157,6 +184,11 @@ class PlayerActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemUi()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemUi()
     }
 
     override fun onStop() {

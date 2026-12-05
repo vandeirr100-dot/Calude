@@ -18,6 +18,10 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.PlaybackException
@@ -159,6 +163,15 @@ class MainActivity : AppCompatActivity() {
         pvNext = findViewById(R.id.pvNext)
         clock = findViewById(R.id.clock)
 
+        // Tela inteira: esconde as barras do sistema e só afasta o conteúdo do entalhe da câmera
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.root)) { v, insets ->
+            val c = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(c.left, c.top, c.right, c.bottom)
+            insets
+        }
+        hideSystemUi()
+
         previewView.useController = false
         previewView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
         previewFrame.post {
@@ -214,6 +227,19 @@ class MainActivity : AppCompatActivity() {
         }
         previewChannel?.let { startPreview(it) }
         handler.post(ticker)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // diálogos e teclado podem trazer as barras de volta
+        if (hasFocus) hideSystemUi()
+    }
+
+    private fun hideSystemUi() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
     }
 
     override fun onStop() {

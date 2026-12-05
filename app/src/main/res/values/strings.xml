@@ -49,4 +49,7 @@
     <string name="fav_rem">\"%1$s\" removido dos favoritos</string>
     <string name="canal_indisponivel">\"%1$s\" está fora do ar ou bloqueado na sua região.\nUse ▲ ▼ ou a lista (OK / toque) para trocar de canal.</string>
     <string name="numero_invalido">Número de canal inválido</string>
+    <string name="aspect_fit">⤢ Tela: Ajustar</string>
+    <string name="aspect_zoom">⤢ Tela: Preencher</string>
+    <string name="aspect_fill">⤢ Tela: Esticar</string>
 </resources>

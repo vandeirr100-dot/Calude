@@ -107,6 +107,21 @@
         </LinearLayout>
 
         <TextView
+            android:id="@+id/btnAspect"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:background="@drawable/group_bg"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingStart="14dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="8dp"
+            android:textColor="@color/text"
+            android:textSize="14sp" />
+
+        <TextView
             android:id="@+id/infoClock"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
