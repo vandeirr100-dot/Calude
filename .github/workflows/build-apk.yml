@@ -1,0 +1,57 @@
+name: Compilar APK
+
+on:
+  push:
+    branches: [ tv-mundo ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Compilar
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: Mostrar erros de compilação
+        if: failure()
+        run: |
+          grep -nE "^e: |error:|ERROR|What went wrong|Could not|Failed" build.log | head -n 9 | while IFS= read -r l; do echo "::error::${l:0:900}"; done
+          msg=$(grep -E "^e: |error:|ERROR|What went wrong|Could not|Failed" -A4 build.log | head -n 60 | sed ':a;N;$!ba;s/%/%25/g;s/\r//g;s/\n/%0A/g')
+          echo "::error title=Resumo::${msg:0:3800}"
+
+      - name: Preparar APK
+        run: cp app/build/outputs/apk/release/app-release.apk TVMundo.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TVMundo-apk
+          path: TVMundo.apk
+
+      - name: Publicar na aba Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: tvmundo-v1.0.${{ github.run_number }}
+          name: TV Mundo 1.0.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: TVMundo.apk
+          make_latest: true
+          body: |
+            📺 **TV Mundo** — APK pronto para instalar.
+
+            Baixe o arquivo **TVMundo.apk** abaixo e abra no celular, tablet ou TV Box
+            (permita "instalar apps de fontes desconhecidas" quando o Android pedir).
