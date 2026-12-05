@@ -2,7 +2,7 @@ name: Compilar APK
 
 on:
   push:
-    branches: [ tv-mundo ]
+    branches: [ tv-mundo-plus ]
   workflow_dispatch:
 
 permissions:
@@ -35,23 +35,23 @@ jobs:
           echo "::error title=Resumo::${msg:0:3800}"
 
       - name: Preparar APK
-        run: cp app/build/outputs/apk/release/app-release.apk TVMundo.apk
+        run: cp app/build/outputs/apk/release/app-release.apk TVMundoPlus.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TVMundo-apk
-          path: TVMundo.apk
+          name: TVMundoPlus.apk
+          path: TVMundoPlus.apk
 
       - name: Publicar na aba Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: tvmundo-v1.0.${{ github.run_number }}
-          name: TV Mundo 1.0.${{ github.run_number }}
+          tag_name: tvmundoplus-v1.0.${{ github.run_number }}
+          name: TV Mundo Plus 1.0.${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          files: TVMundo.apk
+          files: TVMundoPlus.apk
           make_latest: true
           body: |
-            📺 **TV Mundo** — APK pronto para instalar.
+            📺 **TV Mundo Plus** — APK pronto para instalar.
 
-            Baixe o arquivo **TVMundo.apk** abaixo e abra no celular, tablet ou TV Box
+            Baixe o arquivo **TVMundoPlus.apk** abaixo e abra no celular, tablet ou TV Box
             (permita "instalar apps de fontes desconhecidas" quando o Android pedir).

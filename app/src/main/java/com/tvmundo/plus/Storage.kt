@@ -1,4 +1,4 @@
-package com.tvmundo.app
+package com.tvmundo.plus
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
@@ -7,66 +7,73 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
+object Net {
+    /** Abre uma conexão seguindo redirecionamentos (inclusive http <-> https). */
+    fun open(url: String, notFoundMessage: String? = null): Pair<HttpURLConnection, InputStream> {
+        var current = url
+        repeat(6) {
+            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20_000
+                readTimeout = 60_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "TVMundoPlus/1.0 (Android)")
+            }
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc == null) throw IOException("HTTP $code")
+                current = URL(URL(current), loc).toString()
+                return@repeat
+            }
+            if (code !in 200..299) {
+                conn.disconnect()
+                if (code == 404 && notFoundMessage != null) throw IOException(notFoundMessage)
+                throw IOException("HTTP $code")
+            }
+            return conn to conn.inputStream
+        }
+        throw IOException("Redirecionamentos demais")
+    }
+
+    fun sha1(s: String): String =
+        MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+}
+
 /** Baixa as listas M3U e guarda uma cópia para abrir rápido e funcionar sem internet. */
 class PlaylistRepository(private val context: Context) {
 
-    data class Result(val channels: List<Channel>, val offline: Boolean)
+    data class Result(val playlist: Playlist, val offline: Boolean)
 
-    private val maxAgeMs = 6L * 60 * 60 * 1000 // 6 horas
+    private val maxAgeMs = 6L * 60 * 60 * 1000
 
     suspend fun load(url: String, force: Boolean): Result = withContext(Dispatchers.IO) {
-        val cache = cacheFile(url)
+        val dir = File(context.filesDir, "playlists").apply { mkdirs() }
+        val cache = File(dir, Net.sha1(url) + ".m3u")
         if (!force && cache.exists() && System.currentTimeMillis() - cache.lastModified() < maxAgeMs) {
             return@withContext Result(M3uParser.parse(cache.readText()), offline = false)
         }
         try {
-            val text = download(url)
+            val (conn, input) = Net.open(url, context.getString(R.string.lista_nao_existe))
+            val text = try {
+                input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } finally {
+                conn.disconnect()
+            }
             cache.writeText(text)
             Result(M3uParser.parse(text), offline = false)
         } catch (e: Exception) {
             if (cache.exists()) Result(M3uParser.parse(cache.readText()), offline = true) else throw e
         }
     }
-
-    private fun download(url: String): String {
-        var current = url
-        repeat(6) {
-            val conn = (URL(current).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 20_000
-                readTimeout = 45_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "TVMundo/1.0 (Android)")
-            }
-            try {
-                val code = conn.responseCode
-                if (code in 300..399) {
-                    val loc = conn.getHeaderField("Location") ?: throw IOException("HTTP $code")
-                    current = URL(URL(current), loc).toString()
-                    return@repeat
-                }
-                if (code == 404) throw IOException(context.getString(R.string.lista_nao_existe))
-                if (code !in 200..299) throw IOException("HTTP $code")
-                return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } finally {
-                conn.disconnect()
-            }
-        }
-        throw IOException("Redirecionamentos demais")
-    }
-
-    private fun cacheFile(url: String): File {
-        val dir = File(context.filesDir, "playlists").apply { mkdirs() }
-        val hash = MessageDigest.getInstance("SHA-1").digest(url.toByteArray())
-            .joinToString("") { "%02x".format(it) }
-        return File(dir, "$hash.m3u")
-    }
 }
 
-/** Canais favoritos (guardados no aparelho). */
+/** Canais favoritos. */
 class Favorites private constructor(context: Context) {
 
     companion object {
@@ -101,7 +108,6 @@ class Favorites private constructor(context: Context) {
 
     fun isFav(url: String): Boolean = url in urls
 
-    /** Retorna true se o canal foi adicionado, false se foi removido. */
     @Synchronized
     fun toggle(ch: Channel): Boolean {
         val added = if (ch.url in urls) {
@@ -118,7 +124,7 @@ class Favorites private constructor(context: Context) {
     }
 }
 
-/** Listas M3U adicionadas pelo usuário (por URL). */
+/** Listas M3U adicionadas pelo usuário. */
 class CustomLists(context: Context) {
     private val prefs = context.getSharedPreferences("listas", Context.MODE_PRIVATE)
 

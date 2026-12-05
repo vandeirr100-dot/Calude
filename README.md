@@ -1,32 +1,27 @@
-# 📺 TV Mundo
+# 📺 TV Mundo Plus
 
-App Android (celular, tablet e **Android TV / TV Box**) para assistir canais de TV ao vivo
-do Brasil e do mundo, usando as listas públicas do projeto
-[iptv-org](https://github.com/iptv-org/iptv) — canais abertos e gratuitos.
+Versão "pro" do TV Mundo, com uma interface de três colunas no estilo dos players IPTV de TV:
 
-## Baixar o APK
+1. **Grupos** à esquerda (Favoritos, Todos, categorias ou países) + fonte, busca e guia
+2. **Lista de canais** com número, logo, programa atual e barra de progresso
+3. **Prévia ao vivo** do canal com informações do programa e "a seguir"
 
-Vá em **Releases** (lado direito da página do repositório) e baixe o `TVMundo.apk` mais recente.
-Cada envio para o branch `tv-mundo` compila uma nova versão automaticamente (GitHub Actions).
+Canais das listas públicas do projeto [iptv-org](https://github.com/iptv-org/iptv) (abertos e gratuitos)
+e guia de programação (EPG) XMLTV — por padrão o guia brasileiro do epgshare01.
 
-## O que tem
+## Baixar
 
-- 🇧🇷 **Brasil**, **canais em português**, **países** (todos), **categorias** (notícias, esportes,
-  filmes, infantil, música…) e **Mundo** (todos os ~10 mil canais)
-- 🔎 Busca por nome, categoria ou país
-- ⭐ Favoritos (segure em um canal)
-- ➕ **Minhas listas**: adicione qualquer lista M3U pelo link
-- ▶️ Player em tela cheia (HLS/DASH via Media3/ExoPlayer), troca de canal com ◀ ▶,
-  CH+/CH− ou ▲ ▼ no controle remoto
-- 📴 A última lista carregada fica salva e abre mesmo sem internet
+Aba **Releases** → `TVMundoPlus.apk` (tag `tvmundoplus-v…`). Pode ficar instalado junto com o TV Mundo.
 
-> Alguns canais podem estar fora do ar ou bloqueados por região — isso depende de cada emissora.
-> Canais pagos (TV por assinatura) não estão nas listas públicas.
+## Como usar
 
-## Compilar no PC
+| | Toque | Controle remoto |
+|---|---|---|
+| Prévia | 1 toque no canal | passar pelo canal |
+| Tela cheia | 2º toque / tocar na prévia | OK |
+| Trocar canal (tela cheia) | tocar → lista lateral | ▲ ▼, CH+/CH−, números |
+| Lista lateral | tocar na tela | OK ou ◀ |
+| Informações | tocar na tela | ▶ ou INFO |
+| Favoritar | segurar no canal | segurar OK |
 
-Abra a pasta no Android Studio e rode, ou no terminal: `./gradlew assembleRelease`
-(o APK sai em `app/build/outputs/apk/release/`).
-
-A chave `app/tvmundo.keystore` (senha `tvmundo123`) serve só para assinar este app,
-para que as atualizações instalem por cima da versão anterior.
+O app guardado anteriormente (TV Mundo simples) continua no branch `tv-mundo`.

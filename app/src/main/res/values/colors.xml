@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#FF0F1115</color>
-    <color name="surface">#FF1E222A</color>
-    <color name="surface_focus">#FF2B3340</color>
-    <color name="accent">#FF00C2A8</color>
+    <color name="bg">#FF0A0D13</color>
+    <color name="rail">#FF10141C</color>
+    <color name="surface">#FF161B25</color>
+    <color name="surface_focus">#FF22304A</color>
+    <color name="selected">#FF1A2436</color>
+    <color name="accent">#FF3D8BFF</color>
     <color name="text">#FFFFFFFF</color>
-    <color name="text_dim">#FF9AA3B2</color>
+    <color name="text_dim">#FF8E98AA</color>
+    <color name="divider">#1FFFFFFF</color>
 </resources>

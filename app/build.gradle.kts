@@ -6,11 +6,11 @@ plugins {
 val buildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
 android {
-    namespace = "com.tvmundo.app"
+    namespace = "com.tvmundo.plus"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.tvmundo.app"
+        applicationId = "com.tvmundo.plus"
         minSdk = 21
         targetSdk = 34
         versionCode = buildNumber

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TVMundo"
+rootProject.name = "TVMundoPlus"
 include(":app")
